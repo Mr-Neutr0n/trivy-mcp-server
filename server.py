@@ -1,4 +1,4 @@
-# server.py
+# server.py (Full Code for PR)
 import subprocess
 import json
 import os
@@ -37,6 +37,14 @@ def update_requirements_txt(workspace: str, pkg_name: str, target_version: str) 
     if not os.path.exists(requirements_path):
         return False
     
+    # Regex to find the exact package name
+    # ^\s* : start of line + optional whitespace
+    # (pkg_name) : package name (escaped)
+    # \s* : optional whitespace
+    # ([==|>=|<=|~=|<|>].*)? : optional version specifier
+    # \s*$        : optional whitespace + end of line
+    pkg_regex = re.compile(rf"^\s*{re.escape(pkg_name)}\s*([==|>=|<=|~=|<|>].*)?$", re.IGNORECASE)
+    
     try:
         with open(requirements_path, 'r') as f:
             lines = f.readlines()
@@ -45,24 +53,32 @@ def update_requirements_txt(workspace: str, pkg_name: str, target_version: str) 
         new_lines = []
         
         for line in lines:
-            line = line.strip()
-            if line.startswith(pkg_name):
-                # Handle various requirement formats like pkg==version, pkg>=version, etc.
+            stripped_line = line.strip()
+            
+            # Keep comments and empty lines
+            if not stripped_line or stripped_line.startswith('#'):
+                new_lines.append(line)
+                continue
+            
+            # Check if the line matches the exact package name
+            if pkg_regex.match(stripped_line):
                 new_line = f"{pkg_name}>={target_version}\n"
                 new_lines.append(new_line)
                 updated = True
             else:
-                new_lines.append(line + '\n' if line else '\n')
+                # Add non-matching lines as-is
+                new_lines.append(line)
         
         if updated:
             with open(requirements_path, 'w') as f:
                 f.writelines(new_lines)
             return True
-        
+            
     except Exception as e:
         print(f"Error updating requirements.txt: {e}")
         return False
     
+    # Return False if the package was not found and updated
     return False
 
 @mcp.tool(
@@ -91,17 +107,14 @@ async def scan_project(
         # Build Trivy command
         command = ["trivy", "fs", "--format", "json"]
         
-        # Add severity filter if specified
         if severity_filter:
             command.extend(["--severity", severity_filter])
         
-        # Add ignore-unfixed flag if we don't want fixed vulnerabilities
         if not include_fixed:
             command.append("--ignore-unfixed")
         
         command.append(workspace)
         
-        # Check if Trivy is installed
         try:
             subprocess.run(["trivy", "--version"], capture_output=True, check=True)
         except (subprocess.CalledProcessError, FileNotFoundError):
@@ -122,7 +135,6 @@ async def scan_project(
 
         trivy_output = json.loads(process.stdout)
 
-        # Extract relevant information
         vulnerabilities = []
         total_vulns = 0
         severity_counts = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0, "UNKNOWN": 0}
@@ -233,6 +245,7 @@ async def fix_vulnerability(
         if package_manager == "python":
             # Update requirements.txt if it exists
             if update_requirements_txt(workspace, pkg_name, target_version):
+                
                 # Run pip install to update the package
                 command = ["pip", "install", f"{pkg_name}>={target_version}"]
                 process = subprocess.run(command, cwd=workspace, capture_output=True, text=True, check=True)
@@ -314,7 +327,7 @@ async def get_vulnerability_details(vulnerability_id: str) -> Dict[str, Any]:
             "vulnerability_id": vulnerability_id,
             "message": f"Direct vulnerability lookup not available in current Trivy version",
             "external_resources": {
-                "nvd": f"https://nvd.nist.gov/vuln/detail/{vulnerability_id}",
+                "nvd": f"httpsM://nvd.nist.gov/vuln/detail/{vulnerability_id}",
                 "mitre": f"https://cve.mitre.org/cgi-bin/cvename.cgi?name={vulnerability_id}",
                 "github_advisory": f"https://github.com/advisories?query={vulnerability_id}",
                 "trivy_db": "https://github.com/aquasecurity/trivy-db"
